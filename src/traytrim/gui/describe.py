@@ -51,7 +51,7 @@ def item_label(ref: LocatedRef) -> str:
 
 
 def item_subtitle(item: TrayItem, with_price: bool = False) -> str:
-    """"40 × 30 · 2 bedrooms · 1 bathroom" for a lot, "6 × 4" for a room."""
+    """"40 × 30, 2 bedrooms, 1 bathroom" for a lot, "6 × 4" for a room."""
     parts = []
     if item.size and all(item.size):
         parts.append(f"{item.size[0]} × {item.size[1]}")
@@ -61,7 +61,7 @@ def item_subtitle(item: TrayItem, with_price: bool = False) -> str:
         parts.append(plural(item.bedrooms, "bedroom"))
     if item.bathrooms:
         parts.append(plural(item.bathrooms, "bathroom"))
-    return " · ".join(parts)
+    return ", ".join(parts)
 
 
 def card_caption(ref: LocatedRef) -> str:

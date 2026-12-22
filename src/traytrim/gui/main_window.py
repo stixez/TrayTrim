@@ -89,7 +89,7 @@ class FolderStatus(QWidget):
         self._alert.hide()
         self._title = label(name, "caption")
         self._value = ElidedLabel("", "caption", max_width=320)
-        self._choose = link_button("Choose folder")
+        self._choose = link_button("Choose folder", small=True)
         self._choose.clicked.connect(on_choose)
         for w in (self._alert, self._title, self._value, self._choose):
             lay.addWidget(w)
@@ -150,6 +150,7 @@ class MainWindow(QMainWindow):
         # Package path -> its CAS parts without a mesh; None until worked out, or without a game
         # to look for the meshes in (_no_game).
         self._meshless: dict | None = None
+        self._meshless_error = ""
         self._no_game = False
         self._unreadable: list = []  # packages the dependency index couldn't read
         self._usage_gen = -1         # the generation _usage was worked out for
@@ -236,6 +237,7 @@ class MainWindow(QMainWindow):
         head.setSpacing(SPACE["m"])
         head.addWidget(self._section_tabs())
         self.search = QLineEdit()
+        self.search.setProperty("leadingIcon", True)
         self.search.setEnabled(False)
         self.search.textChanged.connect(self._search_changed)
         self._search_icon = self.search.addAction(QIcon(), QLineEdit.ActionPosition.LeadingPosition)
@@ -368,18 +370,19 @@ class MainWindow(QMainWindow):
         self.settings.tray_sort = sort_by  # saved with the window
 
     def _mods_sort_row(self) -> QWidget:
-        """How the Mods packages are ordered, and which are listed."""
+        """Which Mods packages are listed, and in what order. One under the other, like the
+        Tray's kinds and its sort: side by side the longer choices don't fit."""
         box = QWidget()
-        row = QHBoxLayout(box)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(SPACE["s"])
+        col = QVBoxLayout(box)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(SPACE["s"])
         self.mods_order = MenuButton("Sort", MODS_SORTS, self.settings.mods_sort)
         self.mods_order.chosen.connect(self._set_mods_sort)
         self.mods_show = MenuButton("Show", MODS_SHOWS, self.settings.mods_show)
         self.mods_show.chosen.connect(self._set_mods_show)
-        for b in (self.mods_order, self.mods_show):
+        for b in (self.mods_show, self.mods_order):
             b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            row.addWidget(b)
+            col.addWidget(b)
         return box
 
     def _set_mods_sort(self, sort_by: str) -> None:
@@ -393,9 +396,13 @@ class MainWindow(QMainWindow):
     def _set_mods_show(self, show: str) -> None:
         self.mods_list.set_show(show)
         self.settings.mods_show = show
-        if show == "meshless" and self._usage_error:
-            self._usage_error = ""  # it failed before: choosing it tries again
-            self._start_usage()
+        if show == "meshless" and (self._usage_error or self._meshless_error):
+            # It failed before: choosing it tries again.
+            self._usage_error = self._meshless_error = ""
+            if self._usage_gen == self._mods_gen:
+                self._start_meshless()
+            else:
+                self._start_usage()
         self._mods_search_changed(self.search.text())
 
     def _kind_tabs(self) -> QWidget:
@@ -639,14 +646,13 @@ class MainWindow(QMainWindow):
     def _show_overview(self) -> None:
         """Nothing picked: what TrayTrim found, and the ways to start."""
         items = self.trays.source.items
-        stats = []
+        found = []
         if self._tray_ready:
-            for kind in KINDS[:3]:
-                n = sum(1 for i in items if i.type == kind[1])
-                stats.append((f"{n:,}", kind[3] if n != 1 else kind[3][:-1]))
+            found = [plural(n, kind[0]) for kind in KINDS[:3]
+                     if (n := sum(1 for i in items if i.type == kind[1]))]
         result = self.index.last_result
-        if result is not None:
-            stats.append((f"{result.mods_packages:,}", "Mods packages"))
+        if result is not None and result.mods_packages:
+            found.append(plural(result.mods_packages, "Mods package"))
         kind = self._kind if self._kind is not MODS else self._last_tray_kind
         if self._tray_ready:
             title = f"Pick a {kind[0]} on the left"
@@ -655,17 +661,17 @@ class MainWindow(QMainWindow):
         else:  # reading it, not found, or unreadable: what the sidebar says too
             title, line = self._tray_state[0] or "Reading your Tray folder", self._tray_state[1]
         can_batch = self._index_ready and bool(items)
-        batch_text = ("One zip each, or several together in one zip (Ctrl+Shift+E)." if can_batch
+        batch_text = ("One zip each, or all in one (Ctrl+Shift+E)." if can_batch
                       else "Once the index of your Mods is ready." if not self._index_ready
                       else "Once your Tray has a household, lot or room in it.")
         actions = [
             ("layers", "Export several", batch_text, self._export_several, can_batch),
-            ("shield-check", "Check a zip", "See whether a zip someone sent you works in your "
-             "game, before installing it (Ctrl+O).", self._choose_zip, True),
+            ("shield-check", "Check a zip", "See if a zip you were sent works in your game "
+             "(Ctrl+O).", self._choose_zip, True),
             ("history", "Export history", "Find earlier exports and check them again (Ctrl+H).",
              self._show_history, True),
         ]
-        self.household.show_overview(title, line, stats, actions,
+        self.household.show_overview(title, line, found, actions,
                                      "You can also drop a zip anywhere on the window to check "
                                      "it. Nothing is installed or changed.")
 
@@ -1052,10 +1058,9 @@ class MainWindow(QMainWindow):
         elif self.mods_list.visible_count():
             self.sidebar_stack.setCurrentWidget(self.mods_list)
         elif show == "meshless" and self._meshless is None:
-            if self._usage_error:
+            if error := self._usage_error or self._meshless_error:
                 self._show_state("Couldn't check for missing meshes",
-                                 f"{self._usage_error}. Choose All in Show, then this again, to "
-                                 "try again.")
+                                 f"{error}. Choose All in Show, then this again, to try again.")
             elif self._no_game:
                 self._show_state("The game wasn't found",
                                  "Without it TrayTrim can't tell a missing mesh from one of the "
@@ -1115,13 +1120,12 @@ class MainWindow(QMainWindow):
                 broken = list(deps.unreadable) + [
                     Path(p) for p, _e in ix.failed_packages()
                     if mods_dir is not None and Path(p).is_relative_to(mods_dir)]
-                return usage, broken, deps.parts_without_mesh(ix)
+                return usage, broken
 
         task = BackgroundTask(work)
         task.progress.connect(lambda args: gen == self._mods_gen and self._usage_progress(*args))
         task.finished.connect(lambda result: self._usage_finished(gen, *result, ""))
-        task.failed.connect(lambda e: self._usage_finished(gen, None, [], None,
-                                                              describe_error(e)))
+        task.failed.connect(lambda e: self._usage_finished(gen, None, [], describe_error(e)))
         task.aborted.connect(lambda: self._usage_aborted(task))
         self._usage_task = task
         task.start()
@@ -1144,7 +1148,7 @@ class MainWindow(QMainWindow):
         self.packages.show_progress("Working out what uses it", line, done, total)
 
     def _usage_finished(self, gen: int, usage: TrayUsage | None, unreadable: list,
-                        meshless: dict | None, error: str) -> None:
+                        error: str) -> None:
         self._usage_task = None
         if gen != self._mods_gen:
             if self._kind is MODS:
@@ -1153,15 +1157,41 @@ class MainWindow(QMainWindow):
         # A failure isn't remembered as done: picking a package tries again.
         self._usage_gen = gen if usage is not None else -1
         self._usage, self._usage_error, self._unreadable = usage, error, unreadable
-        self._meshless = meshless
-        self._no_game = usage is not None and meshless is None
-        self.mods_list.set_meshless(set(meshless or ()))
-        if self._kind is MODS and self.mods_show.current == "meshless":
-            self._mods_search_changed(self.search.text())
+        if usage is not None:
+            self._start_meshless()
+        elif self.mods_show.current == "meshless" and self._kind is MODS:
+            self._mods_search_changed(self.search.text())  # says that it failed
         if self._package is None:
             self.packages.clear_progress()
         if self._package is not None and self.packages.report is not None:
             self._load_package_usage()
+
+    def _start_meshless(self) -> None:
+        """Find the CC that's missing its mesh. On its own, after what needs what: it reads much
+        of both caches again, and the package on screen shouldn't wait for that."""
+        gen = self._mods_gen
+
+        def work():
+            with ResourceIndex() as ix, DependencyIndex() as deps:
+                return deps.parts_without_mesh(ix)
+
+        def finish(meshless: dict | None, error: str = "") -> None:
+            if gen != self._mods_gen:
+                return
+            self._meshless, self._meshless_error = meshless, error
+            self._no_game = meshless is None and not error
+            self.mods_list.set_meshless(set(meshless or ()))
+            self._show_meshless()
+            if self._kind is MODS and self.mods_show.current == "meshless":
+                self._mods_search_changed(self.search.text())
+
+        run_in_background(work, finish, lambda e: finish(None, describe_error(e)))
+
+    def _show_meshless(self) -> None:
+        """Tell the package on screen which of its items have no mesh."""
+        report = self.packages.report
+        if report is not None:
+            self.packages.set_meshless(report.path, (self._meshless or {}).get(report.path, []))
 
     def _leave_received(self, *_args) -> None:
         if self.right.currentWidget() is self.received:
@@ -1240,7 +1270,6 @@ class MainWindow(QMainWindow):
             self.packages.set_usage_failed(report.path, self._usage_error)
             return
         unreadable = list(self._unreadable)
-        meshless = (self._meshless or {}).get(report.path, [])
 
         def work():
             with ResourceIndex() as ix, DependencyIndex() as deps:
@@ -1251,7 +1280,8 @@ class MainWindow(QMainWindow):
             if gen == self._package_gen:
                 found, broken = result
                 self.packages.set_usage(report.path, found, broken, unreadable, usage.tray_read,
-                                        usage.unreadable, meshless)
+                                        usage.unreadable)
+                self._show_meshless()
 
         def failed(error: Exception) -> None:
             if gen == self._package_gen:

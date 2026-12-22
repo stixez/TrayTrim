@@ -76,7 +76,7 @@ def test_gallery_shows_one_kind_at_a_time(app):
     assert [view.proxy.index(r, 0).data(ItemRole) for r in range(view.visible_count())] == [home]
     view.set_filter("goth", 2)
     assert view.visible_count() == 1 and view.proxy.index(0, 0).data(ItemRole) is lot
-    assert subtitle(lot) == "40 \u00d7 30 \u00b7 3 bedrooms" and subtitle(home) == "Bella Goth"
+    assert subtitle(lot) == "40 \u00d7 30, 3 bedrooms" and subtitle(home) == "Bella Goth"
     view.set_filter("goth", 3)
     assert view.visible_count() == 0
 
@@ -140,7 +140,7 @@ def test_batch_dialog_picking(app, tmp_path):
     assert [r.item.name for r in dialog._rows] == ["Goth", "Lot 1", "Lot 2"]
     assert [h.text() for h, _t in dialog._headings] == ["Households", "Lots"]
     assert [r.isChecked() for r in dialog._rows] == [False, False, True]
-    assert dialog.export_button.text() == "Export 1"
+    assert dialog.export_button.text() == "Export 1 item"
     dialog.together_chip.setChecked(True)  # together needs at least two, and says so
     assert not dialog.export_button.isEnabled()
     assert dialog.count_label.text() == "Pick at least two to export together"
@@ -270,7 +270,7 @@ def test_mods_list_search_and_choice(app, tmp_path):
     picked = []
     view.package_selected.connect(picked.append)
     view.set_packages(packages)
-    assert package_subtitle(packages[0]) == "Merged · 1.9 MB · 12 items"
+    assert package_subtitle(packages[0]) == "Merged, 1.9 MB, 12 items"
     assert view.select_path(packages[1].path) and picked == [packages[1]]
     view.set_filter("merged hair")
     assert view.visible_count() == 1 and picked == [packages[1]]  # a search isn't a choice
@@ -328,7 +328,8 @@ def test_package_view_shows_what_needs_it(app, tmp_path):
     QTest.mouseClick(grid.viewport(), Qt.MouseButton.LeftButton,
                      pos=grid.visualRect(grid.model().index(0, 0)).center())
     assert [r.ref.instance for r in wanted] == [recolor.instance]
-    view.set_usage(recolors.path, [], [], meshless=[recolor])
+    view.set_usage(recolors.path, [], [])
+    view.set_meshless(recolors.path, [recolor])
     assert view.notices.isVisibleTo(view)
     assert [row[:2] for row in view._meshless_rows()] == [("recolor", "")]
     view.grab()  # painting the card asks for its thumbnail
@@ -1114,9 +1115,8 @@ def test_nothing_picked_shows_what_there_is_and_where_to_start(app, tmp_path, mo
                                 TrayItem(3, 2, "Dock")])
     win._select(None)
     assert win.household.showing_overview()
-    tiles = [t.accessibleName() for t in win.household.overview.findChildren(QLabel)
-             if t.text() in ("1", "2", "0")]
-    assert tiles  # counts are shown
+    texts = [t.text() for t in win.household.overview.findChildren(QLabel)]
+    assert "TrayTrim found 1 household and 2 lots." in texts
     names = [c.text() for c in win.household.overview.cards]
     assert names == ["Export several", "Check a zip", "Export history"]
     assert not win.household.overview.cards[0].isEnabled()  # no index yet
@@ -1203,7 +1203,7 @@ def test_the_overview_built_again_leaves_nothing_behind(app):
 
     overview = Overview()
     overview.show()
-    args = ("Title", "Line", [("1", "lot")], [("history", "History", "Text", lambda: None, True)],
+    args = ("Title", "Line", ["1 lot"], [("history", "History", "Text", lambda: None, True)],
             "Hint")
     overview.fill(*args)
     first = overview.findChildren(QLabel)

@@ -30,9 +30,9 @@ class IndexStatus(QWidget):
         self.bar.setAccessibleName("Indexing progress")
         self.spinner = Spinner(14)
         self.text = label("", "caption")
-        self.details = link_button("Details")
+        self.details = link_button("Details", small=True)
         self.details.clicked.connect(on_details)
-        self.retry = link_button("Try again")
+        self.retry = link_button("Try again", small=True)
         self.retry.clicked.connect(on_retry)
         for w in (self.spinner, self.bar, self.text, self.details, self.retry):
             lay.addWidget(w)

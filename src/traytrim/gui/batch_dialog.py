@@ -8,7 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractButton, QDialog, QFileDialog, QFrame, QGridLayout,
-                               QHBoxLayout, QLineEdit, QProgressBar, QPushButton, QScrollArea,
+                               QHBoxLayout, QProgressBar, QPushButton, QScrollArea,
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from traytrim import tray
@@ -22,7 +22,8 @@ from traytrim.gui.tasks import BackgroundTask, describe_error
 from traytrim.gui.theme import RADIUS, SPACE
 from traytrim.gui.describe import duplicate_names, is_duplicate
 from traytrim.gui.widgets import (ElidedLabel, MenuButton, Notice, SimChip, Spinner,
-                                  SupportLine, label, link_button)
+                                  SupportLine, label, link_button, paint_tick,
+                                  search_field)
 from traytrim.index import ResourceIndex
 from traytrim.settings import Settings
 from traytrim.tray import TrayItem
@@ -113,18 +114,10 @@ class PickRow(QAbstractButton):
                 name, token = self._status_icon
                 img = icons.image(name, getattr(p, token), 16, dpr)
                 painter.drawImage(QRectF(x, mid - 8, 16, 16), img)
-        elif self.isChecked():
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(p.accent))
-            painter.drawEllipse(QRectF(x, mid - 8, 16, 16))
-            img = icons.image("check", p.on_accent, 12, dpr)
-            painter.drawImage(QRectF(x + 2, mid - 6, 12, 12), img)
         else:
-            painter.setPen(QPen(QColor(p.border_strong), 1.5))
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawEllipse(QRectF(x + 0.75, mid - 7.25, 14.5, 14.5))
+            paint_tick(painter, QRectF(x, mid - 9, 18, 18), self.isChecked(), dpr)
 
-        left = x + 16 + SPACE["m"]
+        left = x + 18 + SPACE["m"]
         right = self.width() - SPACE["s"]
         status_width = 0
         if self._status:
@@ -186,12 +179,7 @@ class BatchDialog(QDialog):
         # Search and kind, for a Tray of hundreds.
         filters = QHBoxLayout()
         filters.setSpacing(SPACE["s"])
-        self.search = QLineEdit()
-        self.search.setPlaceholderText("Search names and Sims")
-        self.search.setAccessibleName("Search the items to export")
-        self.search.setClearButtonEnabled(True)
-        self.search.addAction(icons.icon("search", theme.current().text_tertiary, 16),
-                              QLineEdit.ActionPosition.LeadingPosition)
+        self.search = search_field("Search names and Sims", "Search the items to export")
         self.search.textChanged.connect(self._filter)
         filters.addWidget(self.search, 1)
         kinds = [("all", "All kinds")] + [(str(t), h) for t, h in _KIND_HEADINGS
@@ -267,7 +255,8 @@ class BatchDialog(QDialog):
         grid.addWidget(label("Save to", "secondary"), 0, 0)
         where = QHBoxLayout()
         self.dir_label = ElidedLabel(str(self.out_dir), None, max_width=380)
-        where.addWidget(self.dir_label, 1)
+        where.addWidget(self.dir_label)
+        where.addStretch(1)  # the label keeps to the left past its widest
         change = link_button("Change")
         change.setAccessibleName("Change the folder to save to")
         change.clicked.connect(self._choose_dir)
@@ -378,7 +367,7 @@ class BatchDialog(QDialog):
             else f"{n} of {len(self._rows)} selected" if n else plural(len(self._rows), "item"))
         self.export_button.setEnabled(n > 1 if together else n > 0)
         self.export_button.setText("Export together" if together
-                                   else f"Export {n}" if n else "Export")
+                                   else f"Export {plural(n, 'item')}" if n else "Export")
 
     def _filter(self, *_args) -> None:
         """Show the rows the search and kind pick (what's selected stays selected)."""
@@ -513,7 +502,7 @@ class BatchDialog(QDialog):
                 saved += 1
                 if o.result.verification.ok:
                     verified += 1
-                    row.set_status(f"Verified · {human_size(o.result.zip_size)}",
+                    row.set_status(f"Verified, {human_size(o.result.zip_size)}",
                                    ("check", "success_text"))
                 else:
                     row.set_status("Saved, but a check failed", ("alert", "danger_text"))

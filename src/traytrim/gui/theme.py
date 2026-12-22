@@ -180,6 +180,7 @@ def stylesheet(p: Palette) -> str:
 
     r, s = RADIUS, SPACE
     chevron_right = file_for_stylesheet("chevron-right", p.text_secondary, 16)
+    check = file_for_stylesheet("check", p.text, 14)
     chevron_down = file_for_stylesheet("chevron-down", p.text_secondary, 16)
     return f"""
     QWidget {{
@@ -215,6 +216,8 @@ def stylesheet(p: Palette) -> str:
         selection-background-color: {p.selection};
         selection-color: {p.text};
     }}
+    QLineEdit[leadingIcon="true"] {{ padding-left: {s['xs'] - 1}px; }}
+    QLineEdit[leadingIcon="true"]:focus {{ padding-left: {s['xs'] - 2}px; }}
     QLineEdit:disabled {{ background: transparent; border-color: {p.divider}; }}
     QLineEdit:focus {{ border: 2px solid {p.focus}; padding: {s['s'] - 2}px {s['m'] - 2}px; }}
 
@@ -226,17 +229,23 @@ def stylesheet(p: Palette) -> str:
         font-weight: 500;
     }}
     QPushButton:hover {{ background: {p.surface_hover}; }}
+    QPushButton:pressed {{ background: {p.selection}; }}
     QPushButton:focus {{ border: 2px solid {p.focus}; padding: {s['s'] - 2}px {s['l'] - 2}px; }}
     QPushButton[kind="primary"] {{
         background: {p.accent}; color: {p.on_accent}; border: 1px solid {p.accent};
     }}
     QPushButton[kind="primary"]:hover {{ background: {p.accent_hover}; border-color: {p.accent_hover}; }}
     QPushButton[kind="primary"]:pressed {{ background: {p.accent_pressed}; }}
-    QPushButton[kind="primary"]:focus {{ border: 2px solid {p.text}; }}
+    /* Not the focus colour: on this button it would be ink on ink. This one stands out from
+       both the button and the page. */
+    QPushButton[kind="primary"]:focus {{
+        border: 3px solid {p.border_strong}; padding: {s['s'] - 3}px {s['l'] - 3}px;
+    }}
     QPushButton[kind="link"] {{
         background: transparent; border: none; padding: 0; color: {p.accent_text};
         text-decoration: underline;
     }}
+    QPushButton[kind="link"][small="true"] {{ font-size: {TYPE['caption']}px; }}
     QPushButton[kind="link"]:focus {{ border: none; padding: 0; outline: 2px solid {p.focus}; }}
     QPushButton[kind="icon"] {{
         background: transparent; border: none; padding: {s['xs']}px; border-radius: {r['control']}px;
@@ -264,7 +273,6 @@ def stylesheet(p: Palette) -> str:
     QFrame#ccCard QLabel {{ border: none; background: transparent; }}
 
     #stickyBar {{ background: {p.window}; border-bottom: 1px solid {p.divider}; }}
-    #statTile {{ background: {p.sidebar}; border-radius: {r['card']}px; }}
 
     QFrame#dangerPanel {{ background: {p.danger_bg}; border-radius: {r['card']}px; }}
     QLabel[role="dangerTitle"] {{ color: {p.danger_text}; font-weight: 600; }}
@@ -298,6 +306,8 @@ def stylesheet(p: Palette) -> str:
     QTreeView::branch {{ background: transparent; }}
     QTreeView::branch:has-children:closed {{ image: url("{chevron_right}"); }}
     QTreeView::branch:has-children:open {{ image: url("{chevron_down}"); }}
+    /* 3 px less than the headings': Qt adds that much around an item's text itself. */
+    QTreeView::item {{ padding: 0 {s['s'] - 3}px; }}
     QHeaderView::section {{
         background: {p.window}; color: {p.text_secondary}; border: none;
         border-bottom: 1px solid {p.divider}; padding: {s['xs']}px {s['s']}px;
@@ -330,6 +340,7 @@ def stylesheet(p: Palette) -> str:
     QMenu::item {{ padding: {s['s']}px {s['l']}px {s['s']}px {s['xl']}px; border-radius: 4px; }}
     QMenu::item:selected {{ background: {p.surface_hover}; color: {p.text}; }}
     QMenu::indicator {{ width: 14px; height: 14px; left: {s['s']}px; }}
+    QMenu::indicator:checked {{ image: url("{check}"); }}
     QToolTip {{
         background: {p.text}; color: {p.window}; border: none;
         padding: {s['xs']}px {s['s']}px; font-size: {TYPE['caption']}px;

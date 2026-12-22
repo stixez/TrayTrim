@@ -10,7 +10,7 @@ from PySide6.QtCore import QElapsedTimer, QEvent, QObject, QRectF, QSize, Qt, QT
 from PySide6.QtGui import QActionGroup, QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtGui import Qt as GuiQt
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QGridLayout, QHBoxLayout,
-                               QLabel, QMenu, QProgressBar, QPushButton, QSizePolicy, QToolTip,
+                               QLabel, QLineEdit, QMenu, QProgressBar, QPushButton, QSizePolicy, QToolTip,
                                QVBoxLayout, QWidget)
 
 from traytrim import SUPPORT_URL
@@ -18,7 +18,8 @@ from traytrim.gui import icons, system, theme
 from traytrim.gui.theme import RADIUS, SPACE
 
 
-_BREAK_AFTER = re.compile(r"([_\-./\\])(?=\S)")
+# Not before a file's extension: "HOW_TO_TEST." and "txt" on two lines read as two things.
+_BREAK_AFTER = re.compile(r"([_\-/\\]|\.(?!\w{1,7}\b))(?=\S)")
 
 
 def breakable(text: str) -> str:
@@ -49,12 +50,34 @@ def label(text: str = "", role: str | None = None, *, wrap: bool = False) -> QLa
     return w
 
 
-def link_button(text: str) -> QPushButton:
+def link_button(text: str, small: bool = False) -> QPushButton:
+    """small: next to captions, like in the status bar."""
     b = QPushButton(text)
     b.setProperty("kind", "link")
+    if small:
+        b.setProperty("small", True)
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
     return b
+
+
+def search_field(placeholder: str, name: str = "") -> QLineEdit:
+    """A search field with our icons: a magnifier, and a cross that clears it."""
+    field = QLineEdit()
+    field.setProperty("leadingIcon", True)
+    field.setPlaceholderText(placeholder)
+    field.setAccessibleName(name or placeholder)
+    p = theme.current()
+    field.addAction(icons.icon("search", p.text_tertiary, 16),
+                    QLineEdit.ActionPosition.LeadingPosition)
+    clear = field.addAction(icons.icon("clear", p.text_secondary, 16),
+                            QLineEdit.ActionPosition.TrailingPosition)
+    clear.setText("Clear search")
+    clear.setToolTip("Clear search")
+    clear.setVisible(False)
+    clear.triggered.connect(field.clear)
+    field.textChanged.connect(lambda text: clear.setVisible(bool(text)))
+    return field
 
 
 def set_role(widget, role: str | None) -> None:
@@ -166,6 +189,18 @@ class IconLabel(QLabel):
         self.setPixmap(icons.pixmap(self._name, colour, self._size, self.devicePixelRatioF()))
 
 
+def paint_tick(painter: QPainter, box: QRectF, checked: bool, dpr: float) -> None:
+    """The box of a list where any number can be ticked (round ones say "pick one")."""
+    p = theme.current()
+    painter.setPen(QPen(QColor(p.accent if checked else p.border_strong), 1.5))
+    painter.setBrush(QColor(p.accent) if checked else Qt.BrushStyle.NoBrush)
+    painter.drawRoundedRect(box.adjusted(0.75, 0.75, -0.75, -0.75), RADIUS["control"],
+                            RADIUS["control"])
+    if checked:
+        painter.drawImage(box.adjusted(2, 2, -2, -2),
+                          icons.image("check", p.on_accent, int(box.width()) - 4, dpr))
+
+
 class SimChip(QAbstractButton):
     """A Sim the user can include or leave out: a rounded chip with a tick when included."""
 
@@ -218,7 +253,7 @@ class SimChip(QAbstractButton):
         else:
             painter.setPen(QPen(QColor(p.border_strong), 1.5))
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawEllipse(QRectF(x + 2.5, (self.height() - 11) / 2, 11, 11))
+            painter.drawRoundedRect(QRectF(x + 2.5, (self.height() - 11) / 2, 11, 11), 2, 2)
         painter.setPen(QColor(p.text if checked else p.text_secondary))
         painter.setFont(self.font())
         painter.drawText(QRectF(x + 16 + SPACE["s"], 0, self.width(), self.height()),

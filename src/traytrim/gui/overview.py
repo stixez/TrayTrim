@@ -14,20 +14,7 @@ from traytrim.gui.theme import RADIUS, SPACE, TYPE
 from traytrim.gui.widgets import label
 
 
-class StatTile(QWidget):
-    """A number in large type over what it counts: "42 / households"."""
-
-    def __init__(self, number: str, what: str, parent=None):
-        super().__init__(parent)
-        self.setObjectName("statTile")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        col = QVBoxLayout(self)
-        col.setContentsMargins(SPACE["l"], SPACE["m"], SPACE["l"], SPACE["m"])
-        col.setSpacing(0)
-        self.number = label(number, "headline")
-        col.addWidget(self.number)
-        col.addWidget(label(what, "secondary"))
-        self.setAccessibleName(f"{number} {what}")
+_CARD_LINES = 3  # of text under a card's title
 
 
 class ActionCard(QAbstractButton):
@@ -48,7 +35,7 @@ class ActionCard(QAbstractButton):
 
     def sizeHint(self) -> QSize:  # noqa: N802
         body = QFontMetrics(theme.ui_font("caption"))
-        return QSize(220, SPACE["l"] + 24 + SPACE["s"] + TYPE["body"] + 8 + 2 * body.lineSpacing()
+        return QSize(220, SPACE["l"] + 24 + SPACE["s"] + TYPE["body"] + 8 + _CARD_LINES * body.lineSpacing()
                      + SPACE["l"])
 
     def paintEvent(self, _event) -> None:  # noqa: N802
@@ -80,14 +67,14 @@ class ActionCard(QAbstractButton):
         painter.setFont(font)
         painter.setPen(QColor(p.text_secondary if enabled else p.text_tertiary))
         metrics = QFontMetrics(font)
-        for line in wrap_and_elide(self._text, metrics, int(width), 2):
+        for line in wrap_and_elide(self._text, metrics, int(width), _CARD_LINES):
             painter.drawText(QRectF(x, y, width, metrics.lineSpacing()),
                              Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, line)
             y += metrics.lineSpacing()
 
 
 class Overview(QWidget):
-    """Counts of what TrayTrim found, and cards for the ways to start."""
+    """What TrayTrim found, and cards for the ways to start."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -103,25 +90,23 @@ class Overview(QWidget):
         self.col.setSpacing(SPACE["s"])
         centred = QHBoxLayout()
         centred.addStretch(1)
-        centred.addWidget(self.box, 4)
+        centred.addWidget(self.box, 20)  # nearly all of a narrow window
         centred.addStretch(1)
         outer.addLayout(centred)
         outer.addStretch(3)
         self.cards: list[ActionCard] = []
 
-    def fill(self, title: str, line: str, stats: list[tuple[str, str]],
+    def fill(self, title: str, line: str, found: list[str],
              actions: list[tuple[str, str, str, Callable[[], None], bool]], hint: str) -> None:
-        """actions: (icon, title, text, on_click, enabled)."""
+        """found: what's there ("6 households"); actions: (icon, title, text, on_click,
+        enabled)."""
         _clear(self.col)
         self.col.addWidget(label(title, "headline", wrap=True))
         self.col.addWidget(label(line, "secondary", wrap=True))
-        if stats:
-            self.col.addSpacing(SPACE["l"])
-            row = QHBoxLayout()
-            row.setSpacing(SPACE["m"])
-            for number, what in stats:
-                row.addWidget(StatTile(number, what), 1)
-            self.col.addLayout(row)
+        if found:
+            listed = found[0] if len(found) == 1 else f"{', '.join(found[:-1])} and {found[-1]}"
+            self.col.addSpacing(SPACE["s"])
+            self.col.addWidget(label(f"TrayTrim found {listed}.", None, wrap=True))
         self.col.addSpacing(SPACE["xl"])
         self.col.addWidget(label("Or start with", "noticeTitle"))
         self.col.addSpacing(SPACE["xs"])

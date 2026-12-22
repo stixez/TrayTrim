@@ -23,6 +23,7 @@ from traytrim.settings import Settings
 from traytrim.units import human_size
 from traytrim.updates import RELEASES_PAGE, REPO, is_newer, latest_release
 
+_NAME_WIDTH = 104  # the names of folders, so the paths next to them line up across sections
 THEME_CHOICES = (("system", "Like the system"), ("light", "Light"), ("dark", "Dark"))
 
 
@@ -146,6 +147,7 @@ class SettingsDialog(QDialog):
         grid = QGridLayout()
         grid.setHorizontalSpacing(SPACE["l"])
         grid.setVerticalSpacing(SPACE["s"])
+        grid.setColumnMinimumWidth(0, _NAME_WIDTH)
         grid.setColumnStretch(1, 1)
         self.user_label = ElidedLabel("", None, max_width=380)
         self.game_label = ElidedLabel("", None, max_width=380)
@@ -183,6 +185,7 @@ class SettingsDialog(QDialog):
         body = self._section("Exports")
         grid = QGridLayout()
         grid.setHorizontalSpacing(SPACE["l"])
+        grid.setColumnMinimumWidth(0, _NAME_WIDTH)
         grid.setColumnStretch(1, 1)
         grid.addWidget(label("Save exports to", "secondary"), 0, 0)
         self.out_label = ElidedLabel(self.settings.output_dir or str(system.desktop()), None,
@@ -328,7 +331,7 @@ class SettingsDialog(QDialog):
 
     def _about(self) -> None:
         body = self._section("About")
-        body.addWidget(label(f"TrayTrim {__version__} · free and open source, MIT license",
+        body.addWidget(label(f"TrayTrim {__version__}, free and open source under the MIT license",
                              None, wrap=True))
         body.addWidget(label(f"Made with Qt for Python (PySide6 {PySide6.__version__}, Qt "
                              f"{qVersion()}, LGPLv3) and the IBM Plex fonts (SIL Open Font "

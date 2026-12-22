@@ -41,7 +41,7 @@ def verdict_text(r: Received) -> str:
 
 
 def contents_text(r: Received) -> str:
-    """"1 lot · 14 CC items in 1 package · 30.5 MB"."""
+    """"1 lot, 14 CC items in 1 package, 30.5 MB"."""
     kinds: dict[str, int] = {}
     for i in r.items:
         kinds[i.kind] = kinds.get(i.kind, 0) + 1
@@ -50,7 +50,7 @@ def contents_text(r: Received) -> str:
         parts.append(f"{plural(len(r.cc), 'CC item')} in {plural(len(r.packages), 'package')}")
     if r.package_bytes:
         parts.append(human_size(r.package_bytes))
-    return " · ".join(parts)
+    return ", ".join(parts)
 
 
 def _packs(packs: list[str]) -> str:
@@ -136,13 +136,13 @@ class ReceivedView(ReportPage):
         row.addWidget(close, 0, Qt.AlignmentFlag.AlignTop)
         col.addLayout(row)
         col.addSpacing(SPACE["m"])
-        col.addWidget(label(f"Received · {line}", "secondary", wrap=True))
+        col.addWidget(label(f"Received as {line}", "secondary", wrap=True))
         col.addSpacing(SPACE["xl"])
         return col
 
     def _build(self) -> None:
         r = self.received
-        col = self._head(r.name, f"{r.zip_path.name} · {human_size(r.zip_size)}")
+        col = self._head(r.name, f"{r.zip_path.name}, {human_size(r.zip_size)}")
         self.verdict = Verdict()
         self.verdict.set_result(verdict_text(r), contents_text(r))
         col.addWidget(self.verdict)

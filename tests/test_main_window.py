@@ -91,6 +91,19 @@ def test_the_window_end_to_end(app, world, monkeypatch, tmp_path):  # noqa: F811
         assert win.trays.select_item(household)
         pump(lambda: win.household._plan is not None and win.household._thumbs_tried)
 
+        # In the smallest window the page fits its width: what sticks out can't be reached.
+        def fits(page) -> bool:
+            return page.scroll.widget().width() <= page.scroll.viewport().width()
+
+        size = win.size()
+        win.resize(win.minimumSize())
+        pump(lambda: win.size() == win.minimumSize())
+        for view in ("list", "cards"):
+            win.household.browser.set_view(view)
+            QApplication.processEvents()
+            assert fits(win.household)
+        win.resize(size)
+
         # The Mods tab: the mesh package is used by the household, through the recolor, and
         # the recolor breaks without it.
         win._set_section("Mods")
@@ -108,9 +121,13 @@ def test_the_window_end_to_end(app, world, monkeypatch, tmp_path):  # noqa: F811
         assert win.mods_total.isVisibleTo(win) and win.mods_total.text().startswith("1 package, ")
         win.mods_show.set_options(win.mods_show._options, "meshless")
         win._set_mods_show("meshless")
-        assert win.mods_list.visible_count() == 1
+        pump(lambda: win.mods_list.visible_count() == 1)  # found after what needs what
         assert win.mods_list.select_path(user / "Mods" / "Lone_Recolor.package")
         pump(lambda: win.packages._meshless)
+        win.resize(win.minimumSize())
+        pump(lambda: win.size() == win.minimumSize())
+        assert fits(win.packages)
+        win.resize(size)
         win.mods_show.set_options(win.mods_show._options, "all")
         win._set_mods_show("all")
         assert not win.mods_total.isVisibleTo(win)

@@ -302,7 +302,7 @@ class HouseholdView(QWidget):
         if r.noun != "household":
             self._chips = []
             line = item_subtitle(r.item, with_price=True)
-            titles.addWidget(label(f"{r.noun.capitalize()} \u00b7 {line}" if line
+            titles.addWidget(label(f"{r.noun.capitalize()}, {line}" if line
                                 else r.noun.capitalize(), "secondary"))
         elif len(sims) > 1:
             row = QHBoxLayout()
@@ -549,7 +549,7 @@ class HouseholdView(QWidget):
                 details.append((
                     what, f"uses {', '.join(used)}"
                     + (" (your choice)" if any(c.chosen for c in group) else "")
-                    + f" \u00b7 {files} with different copies",
+                    + f", {files} with different copies",
                     "\n".join(f"{restypes.name(c.key.type)} {c.key}: "
                               + ", ".join(h.rel for h in c.copies) for c in group),
                     ("Choose", lambda b, g=group: self._choose_copy(g, b))))

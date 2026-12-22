@@ -84,7 +84,7 @@ def subtitle(item: TrayItem, with_date: bool = False) -> str:
     when it was saved, with_date (several items have its name)."""
     text = sims_text(item) if item.type == tray.ITEM_HOUSEHOLD else item_subtitle(item)
     saved = saved_text(item) if with_date else ""
-    return " \u00b7 ".join(t for t in (saved, text) if t)
+    return ", ".join(t for t in (saved, text) if t)
 
 
 # (key, menu text) for each kind of tray item; the first is the default.
