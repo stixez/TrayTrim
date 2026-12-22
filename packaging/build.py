@@ -87,7 +87,11 @@ def build_app() -> Path:
         args += ["--exclude-module", module]
     PyInstaller.__main__.run(args)
     if sys.platform == "darwin":
-        set_bundle_version(ROOT / "dist" / "TrayTrim.app" / "Contents" / "Info.plist")
+        app = ROOT / "dist" / "TrayTrim.app"
+        set_bundle_version(app / "Contents" / "Info.plist")
+        # PyInstaller signed the app (ad hoc) with the old Info.plist in the seal. Without a new
+        # signature macOS calls the download damaged and won't open it.
+        subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True)
     return ROOT / "dist" / "TrayTrim"
 
 
