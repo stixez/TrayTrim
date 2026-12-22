@@ -104,8 +104,9 @@ The installer isn't code-signed yet, so SmartScreen may say it comes from an unk
 choose More info, then Run anyway.
 
 **macOS (Apple silicon):** get `TrayTrim-<version>-macos-arm64.zip`, unzip it and move TrayTrim
-to Applications. The app isn't signed by Apple yet, so the first time, right-click it and choose
-Open. On an Intel Mac, run it from source (below).
+to Applications. The app isn't notarized by Apple yet, so macOS blocks it the first time: try to
+open it once, then go to System Settings > Privacy & Security and choose Open Anyway (on macOS 14
+and older, right-click the app and choose Open). On an Intel Mac, run it from source (below).
 
 **Linux (x86-64):** get `TrayTrim-<version>-linux-x86_64.tar.gz`, unpack it and run
 `TrayTrim/TrayTrim`. It finds the Sims 4 folders inside Proton's prefix (in any Steam library,

@@ -74,6 +74,11 @@ jobs:
         run: |
           version=$(python -c "import traytrim; print(traytrim.__version__)")
           ditto -c -k --keepParent dist/TrayTrim.app "dist/TrayTrim-${version}-macos-arm64.zip"
+      - name: The zipped app's signature is valid
+        # A broken one makes macOS call the download damaged. Starting the app above doesn't show it.
+        run: |
+          ditto -x -k dist/TrayTrim-*-macos-arm64.zip "$RUNNER_TEMP/unzipped"
+          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/unzipped/TrayTrim.app"
       - uses: actions/upload-artifact@v6
         with:
           name: macos
