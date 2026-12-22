@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 from PySide6.QtCore import (QAbstractListModel, QModelIndex, QRect, QRectF, QSize,
                             QSortFilterProxyModel, Qt, Signal)
@@ -73,7 +73,9 @@ _SORT_TEXT = {"name": ("A to Z (the order the game loads them)", "A to Z"),
 _SHOW_TEXT = {"all": ("All packages", "All"), "cas": ("With CAS parts", "CAS"),
               "objects": ("With objects", "Objects"), "build": ("With build items", "Build"),
               "sliders": ("With sliders, sculpts or skin tones", "Sliders"),
-              "none": ("Without CC items (tuning, scripts, meshes)", "No CC items")}
+              "none": ("Without CC items (tuning, scripts, meshes)", "No CC items"),
+              "replaced": ("Never loaded (later packages replace every file)", "Never loaded"),
+              "meshless": ("With CC that's missing its mesh", "Missing mesh")}
 MODS_SORTS = [(k, *_SORT_TEXT[k]) for k in settings.MODS_SORTS]
 MODS_SHOWS = [(k, *_SHOW_TEXT[k]) for k in settings.MODS_SHOWS]
 _SHOW_TYPES = {"cas": {restypes.CASP}, "objects": {restypes.OBJECT_DEFINITION},
@@ -111,6 +113,8 @@ class ModsFilter(QSortFilterProxyModel):
         self._needle = ""
         self.sort_by = "name"
         self.show = "all"
+        # What the package alone doesn't tell: the paths listed for a "Show" choice.
+        self.marked: dict[str, set[Path]] = {"replaced": set(), "meshless": set()}
         self.sort(0)
 
     def set_sort(self, sort_by: str) -> None:
@@ -120,6 +124,9 @@ class ModsFilter(QSortFilterProxyModel):
 
     def set_show(self, show: str) -> None:
         change_filter(self, lambda: setattr(self, "show", show))
+
+    def set_marked(self, show: str, paths: set[Path]) -> None:
+        change_filter(self, lambda: self.marked.update({show: paths}))
 
     def lessThan(self, left: QModelIndex, right: QModelIndex) -> bool:  # noqa: N802
         packages = self.sourceModel().packages
@@ -142,7 +149,8 @@ class ModsFilter(QSortFilterProxyModel):
 
     def filterAcceptsRow(self, row: int, parent: QModelIndex) -> bool:  # noqa: N802
         package = self.sourceModel().packages[row]
-        if not shows(package, self.show):
+        marked = self.marked.get(self.show)
+        if not (shows(package, self.show) if marked is None else package.path in marked):
             return False
         if not self._needle:
             return True
@@ -233,11 +241,23 @@ class ModsList(QListView):
         self._chosen = str(package.path) if package else None
         self.package_selected.emit(package)
 
-    def set_packages(self, packages: list[ModsPackageInfo]) -> None:
-        """New list (the index changed); the chosen package stays chosen if it's still there."""
+    def set_packages(self, packages: list[ModsPackageInfo],
+                     replaced: set[Path] | None = None) -> None:
+        """New list (the index changed); the chosen package stays chosen if it's still there.
+        replaced: the packages listed under "Never loaded"."""
         self._filtering = True
         try:
             self.source.set_packages(packages)
+            self.proxy.set_marked("replaced", replaced or set())
+            self._reselect()
+        finally:
+            self._filtering = False
+
+    def set_meshless(self, paths: set[Path]) -> None:
+        """The packages listed under "Missing mesh" (worked out after the list is shown)."""
+        self._filtering = True
+        try:
+            self.proxy.set_marked("meshless", paths)
             self._reselect()
         finally:
             self._filtering = False
@@ -303,3 +323,8 @@ class ModsList(QListView):
 
     def visible_count(self) -> int:
         return self.proxy.rowCount()
+
+    def visible_size(self) -> int:
+        """Bytes of the packages listed."""
+        return sum(self.proxy.index(row, 0).data(PackageRole).size
+                   for row in range(self.proxy.rowCount()))

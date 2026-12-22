@@ -14,7 +14,7 @@ TRAY_KINDS = ("household", "lot", "room", "mods")
 # The choices settings keep; gallery.py and mods_list.py name them (one list, here).
 TRAY_SORTS = ("newest", "oldest", "name", "name_desc", "sims", "largest")
 MODS_SORTS = ("name", "name_desc", "size", "size_asc", "newest", "items")
-MODS_SHOWS = ("all", "cas", "objects", "build", "sliders", "none")
+MODS_SHOWS = ("all", "cas", "objects", "build", "sliders", "none", "replaced", "meshless")
 
 
 @dataclass

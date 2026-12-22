@@ -10,9 +10,10 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from traytrim import restypes
+from traytrim.dbpf import ResourceKey
 from traytrim.gui import system
 from traytrim.gui.cc_view import EXPORT, MAX_THUMBNAILS, CcBrowser, CcState
-from traytrim.gui.describe import plural
+from traytrim.gui.describe import display_name, plural
 from traytrim.gui.flow import FlowLayout
 from traytrim.gui.report_parts import NoticeStack, ReportPage, Verdict, item_menu
 from traytrim.gui.theme import SPACE
@@ -78,6 +79,7 @@ class PackageView(ReportPage):
         self._users: list[TrayItem] | None = None       # None until worked out
         self._dependents: list[Dependent] | None = None
         self._unreadable: list[Path] = []
+        self._meshless: list[ResourceKey] = []  # its CAS parts without a mesh
         self._failed = ""  # why what needs the package couldn't be worked out
         self._tray_read = True
         self._tray_unreadable: list[str] = []
@@ -117,7 +119,7 @@ class PackageView(ReportPage):
             self._filters = ("", "all", "all")
         self._users = self._dependents = None
         self._unreadable, self._failed, self._tray_read = [], "", True
-        self._tray_unreadable = []
+        self._tray_unreadable, self._meshless = [], []
         self._build()
 
     @property
@@ -132,16 +134,18 @@ class PackageView(ReportPage):
 
     def set_usage(self, path: Path, users: list[TrayItem], dependents: list[Dependent],
                   unreadable: list[Path] | None = None, tray_read: bool = True,
-                  tray_unreadable: list[str] | None = None) -> None:
+                  tray_unreadable: list[str] | None = None,
+                  meshless: list[ResourceKey] | None = None) -> None:
         """What needs the package. `unreadable`: packages that couldn't be read, so what needs
         this one may be incomplete; `tray_unreadable` likewise for tray items. tray_read False:
-        no Tray to check users against."""
+        no Tray to check users against. meshless: its CAS parts whose meshes are nowhere."""
         if self.report is None or self.report.path != path:
             return
         self._users, self._dependents, self._failed = users, dependents, ""
         self._unreadable = list(unreadable or [])
         self._tray_unreadable = list(tray_unreadable or [])
         self._tray_read = tray_read
+        self._meshless = list(meshless or [])
         self._fill_usage()
 
     def set_usage_failed(self, path: Path, reason: str) -> None:
@@ -157,6 +161,8 @@ class PackageView(ReportPage):
         self._names.update(names)
         if self.browser is not None:
             self.browser.refresh()
+        if self._meshless:
+            self._fill_usage()  # the notice names them
 
     def set_thumbnails(self, path: Path, images: dict[int, QImage], tried: set[int]) -> None:
         """Thumbnails loaded for the instances `tried`; those without one get the
@@ -291,6 +297,19 @@ class PackageView(ReportPage):
                    else "")
                 + ". Delete it and that CC shows up broken or invisible in the game.", details,
                 expanded=len(details) <= 5))
+        if self._meshless:
+            n = len(self._meshless)
+            self.notices.add(Notice(
+                "alert", "danger_text",
+                f"{plural(n, 'item')} {'is' if n == 1 else 'are'} missing "
+                f"{'its' if n == 1 else 'their'} mesh",
+                f"{'It uses' if n == 1 else 'They use'} a mesh that's neither in your Mods nor in "
+                f"the game, so {'it shows' if n == 1 else 'they show'} up broken or invisible. A "
+                "recolor's mesh is often a separate download from its creator; it can also belong "
+                "to a pack you don't have."
+                + (" Or it's in one of the packages that couldn't be read."
+                   if self._unreadable else ""),
+                self._meshless_rows()))
         if r.shadowed:
             by_other: dict[str, int] = {}
             for _key, hit in r.shadowed:
@@ -317,7 +336,7 @@ class PackageView(ReportPage):
                 "It changes content of the game itself, for every Sim or lot (a default "
                 "replacement or an override). Deleting it brings back the game's version."))
         self.notices.setVisible(bool(deps or r.shadowed or r.replaces_game or self._unreadable
-                                     or self._tray_unreadable))
+                                     or self._tray_unreadable or self._meshless))
 
         while self._users_flow.count():
             w = self._users_flow.takeAt(0).widget()
@@ -349,6 +368,18 @@ class PackageView(ReportPage):
         self._add_users()
         self.users_head.setVisible(bool(users))
         self.users_box.setVisible(bool(users))
+
+    def _meshless_rows(self) -> list[tuple]:
+        """The items without a mesh by name, swatches of the same one together."""
+        missing = set(self._meshless)
+        by_name: dict[str, list[ResourceKey]] = {}
+        for ref in self.report.items:
+            if ref.keys[0] in missing:
+                name = display_name(ref, self._names.get(ref.ref))
+                by_name.setdefault(name, []).append(ref.keys[0])
+        return [(name, plural(len(keys), "item") if len(keys) > 1 else "",
+                 "\n".join(str(k) for k in keys[:20]))
+                for name, keys in sorted(by_name.items(), key=lambda kv: kv[0].casefold())]
 
     def _add_users(self) -> None:
         """The next page of "Used by" links (a popular package can be used by hundreds)."""

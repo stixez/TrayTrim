@@ -67,6 +67,10 @@ the result. The zip holds the packages, the tray files and a README that says ho
 - **Shows what breaks if you delete a package** (the Mods tab): which other CC needs its meshes
   or textures, directly or through another package, which households, lots and rooms use it, and
   which of its files never load because a later package replaces them.
+- **Finds what to clean up in Mods** (Show, in the Mods tab): packages the game never loads
+  anything from, because later packages replace every file in them, and CC that's missing its
+  mesh, like a recolor whose mesh was never installed. TrayTrim lists them and shows where they
+  are; deleting is up to you.
 - **Checks a zip before you install it**: open or drop any zip with tray files and packages (a
   TrayTrim export or not) to see whether it's intact, which packs it needs that you don't have,
   and which of its CC you already have, and whose copy the game would use.
@@ -172,6 +176,8 @@ Conflict notices say so.
   recipient needs those separately.
 - Sims living on a lot aren't part of a lot export; export the lot and their household together.
 - CC names (string tables) aren't exported; CAS shows the items without them.
+- "Missing mesh" lists CAS parts with none of their meshes in Mods or the game. Missing textures
+  and missing object models aren't reported.
 - The Mods tab checks the Tray only: Sims, lots and rooms that exist only in a save game aren't
   counted in "used by".
 - Many CC creators don't allow re-uploading their work. Exports are meant for your own backups and

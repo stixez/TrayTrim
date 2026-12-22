@@ -245,6 +245,60 @@ def test_an_objects_take_along_files_count(tmp_path):
         assert users(textures, deps, usage, index) == [household]
 
 
+def test_a_package_replaced_in_full_is_never_loaded(tmp_path):
+    mods = tmp_path / "Mods"
+    one, two = ResourceKey(restypes.GEOM, CC, 1 << 40), ResourceKey(restypes.GEOM, CC, 2 << 40)
+    write(mods / "a both.package", [(one, b"1"), (two, b"2")])   # each replaced by another one
+    write(mods / "b half.package", [(one, b"1"), (ResourceKey(restypes.GEOM, CC, 3), b"3")])
+    write(mods / "c one.package", [(one, b"1")])
+    write(mods / "d two.package", [(two, b"2")])
+    write(mods / "e empty.package", [])
+    with ResourceIndex(tmp_path / "index.sqlite") as index:
+        index.update(mods, None)
+        assert index.replaced_packages() == {mods / "a both.package"}
+        # The same answer the package's own page gives.
+        assert not package_report(mods / "a both.package", index).loaded
+        assert package_report(mods / "b half.package", index).loaded
+        # The one that replaced it is gone: it loads again.
+        (mods / "d two.package").unlink()
+        index.update(mods, None)
+        assert index.replaced_packages() == set()
+
+
+def test_parts_without_any_of_their_meshes(tmp_path):
+    mods, game = tmp_path / "Mods", tmp_path / "Game"
+
+    def part(n):
+        return ResourceKey(restypes.CASP, CC, 0xCCCC000000000000 + n)
+
+    def mesh(n, group=CC):
+        return ResourceKey(restypes.GEOM, group, 0xDDDD000000000000 + n)
+
+    gone, texture = mesh(1), ResourceKey(restypes.RLE2, CC, 0xEEEE000000000001)
+    write(mods / "recolor.package", [(part(1), casp_bytes([gone, mesh(2), texture])),
+                                     (part(2), casp_bytes([mesh(3)]))])
+    write(mods / "mesh.package", [(mesh(3), b"mesh")])
+    write(mods / "some.package", [(part(3), casp_bytes([gone, mesh(3)]))])    # one LOD is there
+    write(mods / "game mesh.package", [(part(4), casp_bytes([mesh(4)]))])
+    write(mods / "other group.package", [(part(5), casp_bytes([mesh(3, group=7)]))])
+    write(mods / "makeup.package", [(part(6), casp_bytes([texture]))])        # names no mesh
+    write(mods / "a old copy.package", [(part(7), casp_bytes([gone]))])       # replaced by
+    write(mods / "z new copy.package", [(part(7), casp_bytes([mesh(3)]))])    # this one
+    write(game / "Data" / "Client" / "ClientFullBuild0.package", [(mesh(4), b"mesh")])
+    with ResourceIndex(tmp_path / "index.sqlite") as index, \
+            DependencyIndex(tmp_path / "deps.sqlite") as deps:
+        index.update(mods, None)
+        deps.update(index)
+        assert deps.parts_without_mesh(index) is None  # no game: its meshes would look missing
+        index.update(mods, game)
+        deps.update(index)
+        assert deps.parts_without_mesh(index) == {mods / "recolor.package": [part(1)]}
+        write(mods / "the mesh.package", [(gone, b"mesh")])
+        index.update(mods, game)
+        deps.update(index)
+        assert deps.parts_without_mesh(index) == {}
+
+
 def test_scan_usage_reads_every_tray_item(tmp_path):
     import test_tray as tt
 

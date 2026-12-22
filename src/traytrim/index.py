@@ -18,7 +18,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from traytrim import dbpf, gameindex, modsindex
 from traytrim.dbpf import ResourceKey
@@ -463,6 +463,29 @@ class ResourceIndex:
             f"SELECT DISTINCT type, grp, inst FROM mods_res WHERE type IN ({marks}) "
             "ORDER BY type, inst, grp", tuple(types))
         return [ResourceKey(t, g, i + (1 << 64) if i < 0 else i) for t, g, i in rows]
+
+    def replaced_packages(self) -> set[Path]:
+        """The Mods packages the game loads nothing from: every resource in them is also in a
+        package that loads later. (An empty or unreadable package isn't one of them.)"""
+        # With MAX(), SQLite takes the other columns from the row that holds the maximum. The
+        # groups follow the primary key of mods_res, so this is one pass without a sort.
+        loaded = {pkg for (pkg,) in self.db.execute(
+            "SELECT DISTINCT pkg FROM (SELECT r.pkg AS pkg, MAX(p.load_order) FROM mods_res r "
+            "JOIN packages p ON p.id = r.pkg GROUP BY r.inst, r.type, r.grp)")}
+        return {Path(path) for pkg, path in self.db.execute(
+            "SELECT id, path FROM packages WHERE source=? AND error IS NULL AND resources > 0",
+            (MODS,)) if pkg not in loaded}
+
+    def known_instances(self, instances: Iterable[int], type_id: int) -> set[int]:
+        """Which of these instances Mods or the game has a resource of this type for, in any
+        group."""
+        found: set[int] = set()
+        for chunk in _chunks([_s64(i) for i in instances], 50_000):
+            for table in ("mods_res", "game_res"):  # the loop order as in mods_keys_for_instances
+                found.update(i + (1 << 64) if i < 0 else i for (i,) in self.db.execute(
+                    f"SELECT DISTINCT r.inst FROM json_each(?) f CROSS JOIN {table} r "
+                    "WHERE r.inst = f.value AND r.type = ?", (json.dumps(chunk), type_id)))
+        return found
 
     def rel_of(self, path: Path) -> str | None:
         """A Mods package's path inside Mods, as shown to the user."""

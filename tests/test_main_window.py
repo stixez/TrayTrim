@@ -37,6 +37,11 @@ def world(tmp_path, monkeypatch):
     write(mods / "Rattan_Chair.package", [
         (ResourceKey(restypes.OBJECT_DEFINITION, 0, tb.CHAIR), b"objd" + struct.pack("<Q", 0)),
         (ResourceKey(restypes.OBJECT_CATALOG, 0, tb.CHAIR), b"cobj")])
+    write(mods / "A_Chair_Old.package", [
+        (ResourceKey(restypes.OBJECT_CATALOG, 0, tb.CHAIR), b"cobj")])
+    write(mods / "Lone_Recolor.package", [
+        (ResourceKey(restypes.CASP, CC, 0xAAAA0000000000B7),
+         casp_bytes([ResourceKey(restypes.GEOM, CC, 0xAAAA0000000000B8)]))])
     write(mods / "Walls.package", [(tb.WALL, b"wall")])
     write(game / "Data" / "Client" / "ClientFullBuild0.package",
           [(ResourceKey(restypes.CASP, 0, tt.EA_PART), b"ea")])
@@ -89,11 +94,26 @@ def test_the_window_end_to_end(app, world, monkeypatch, tmp_path):  # noqa: F811
         # The Mods tab: the mesh package is used by the household, through the recolor, and
         # the recolor breaks without it.
         win._set_section("Mods")
-        pump(lambda: win.mods_list.visible_count() == 4)
+        pump(lambda: win.mods_list.visible_count() == 6)
         assert win.mods_list.select_path(user / "Mods" / "Meshes" / "Soft_Bob_Mesh.package")
         pump(lambda: win.packages._users is not None)
         assert win.packages.verdict.text.text() == "Used by 1 household"
         assert [d.rel for d in win.packages._dependents] == ["Soft_Bob_Recolors.package"]
+
+        # The packages to clean up: the chair's older copy never loads, and the lone recolor
+        # has no mesh anywhere.
+        win.mods_show.set_options(win.mods_show._options, "replaced")
+        win._set_mods_show("replaced")
+        assert win.mods_list.visible_count() == 1
+        assert win.mods_total.isVisibleTo(win) and win.mods_total.text().startswith("1 package, ")
+        win.mods_show.set_options(win.mods_show._options, "meshless")
+        win._set_mods_show("meshless")
+        assert win.mods_list.visible_count() == 1
+        assert win.mods_list.select_path(user / "Mods" / "Lone_Recolor.package")
+        pump(lambda: win.packages._meshless)
+        win.mods_show.set_options(win.mods_show._options, "all")
+        win._set_mods_show("all")
+        assert not win.mods_total.isVisibleTo(win)
 
         # Exporting one item from a package opens the export dialog for just that item.
         win.mods_list.select_path(user / "Mods" / "Soft_Bob_Recolors.package")
