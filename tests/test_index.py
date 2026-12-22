@@ -1,3 +1,4 @@
+import sqlite3
 import os
 import threading
 
@@ -237,3 +238,31 @@ def test_a_package_that_stays_broken_isnt_a_change(tmp_path):
         assert ix.update(mods, None).changed
         again = ix.update(mods, None)
         assert not again.changed and again.failed  # read again, still broken, nothing new
+
+
+def test_a_new_cache_can_be_opened_by_several_threads_at_once(tmp_path):
+    # The window opens the index twice as it starts. On a new file SQLite answers "database is
+    # locked" at once when two connections switch it to write-ahead logging together.
+    import threading
+
+    from traytrim.depindex import DependencyIndex
+
+    errors = []
+    for n in range(20):
+        barrier = threading.Barrier(4)
+
+        def open_it(cls, name, barrier=barrier):
+            barrier.wait()
+            try:
+                cls(tmp_path / name).close()
+            except sqlite3.Error as e:
+                errors.append(e)
+
+        for cls in (ResourceIndex, DependencyIndex):
+            threads = [threading.Thread(target=open_it, args=(cls, f"{cls.__name__}{n}.sqlite"))
+                       for _ in range(4)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+    assert not errors

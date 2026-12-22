@@ -63,6 +63,22 @@ def _s64(u: int) -> int:
     return u - (1 << 64) if u >= 1 << 63 else u
 
 
+def use_wal(db: sqlite3.Connection, wait: float = 30) -> None:
+    """Switch a cache to write-ahead logging, so reading goes on while it's written. On a new
+    file two connections switching at once make SQLite say "locked" at once, whatever its
+    timeout is (the window opens the index twice as it starts), so this waits for its turn."""
+    end = time.monotonic() + wait
+    while True:
+        try:
+            db.execute("PRAGMA journal_mode=WAL")
+            break
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e) or time.monotonic() > end:
+                raise
+            time.sleep(0.02)
+    db.execute("PRAGMA synchronous=NORMAL")
+
+
 def _chunks(keys: list, size: int = 2000):
     for i in range(0, len(keys), size):
         yield keys[i:i + size]
@@ -170,8 +186,7 @@ class ResourceIndex:
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=30)
         try:
-            db.execute("PRAGMA journal_mode=WAL")
-            db.execute("PRAGMA synchronous=NORMAL")
+            use_wal(db)
         except sqlite3.DatabaseError:
             db.close()  # a damaged file fails here already; close it so it can be deleted
             raise

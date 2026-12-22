@@ -27,7 +27,7 @@ from pathlib import Path
 
 from traytrim import dbpf, restypes
 from traytrim.dbpf import ResourceKey
-from traytrim.index import ResourceIndex, _s64
+from traytrim.index import ResourceIndex, _s64, use_wal
 from traytrim.paths import cache_dir
 from traytrim.plan import Cancelled
 from traytrim.references import (ASSET_TYPES, CROSS_SCAN_TYPES, MAX_CROSS_SCAN_BYTES,
@@ -130,8 +130,7 @@ class DependencyIndex:
     def _open_schema(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=30)
         try:
-            db.execute("PRAGMA journal_mode=WAL")
-            db.execute("PRAGMA synchronous=NORMAL")
+            use_wal(db)
             db.execute("BEGIN IMMEDIATE")
             has_meta = db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").fetchone()
@@ -359,22 +358,20 @@ class DependencyIndex:
         if not index.installed_packs():
             return None
         db = self.db
-        named = "r.from_type = ? AND r.to_type = ?"
-        types = (restypes.CASP, restypes.GEOM)
-        meshes = {_u64(i) for (i,) in db.execute(
-            f"SELECT DISTINCT r.to_inst FROM refs r WHERE {named}", types)}
-        absent = meshes - index.known_instances(meshes, restypes.GEOM)
+        named = f"from_type = {restypes.CASP} AND to_type = {restypes.GEOM}"
+        meshes = {_u64(i) for (i,) in db.execute(f"SELECT DISTINCT to_inst FROM refs WHERE {named}")}
+        absent = {_s64(i) for i in meshes - index.known_instances(meshes, restypes.GEOM)}
         if not absent:
             return {}
-        db.execute("CREATE TEMP TABLE IF NOT EXISTS absent (inst INTEGER PRIMARY KEY)")
-        db.execute("DELETE FROM absent")
-        db.executemany("INSERT INTO absent VALUES (?)", ((_s64(i),) for i in absent))
-        parts = [(Path(path), ResourceKey(t, g, _u64(i))) for path, t, g, i in db.execute(
-            "SELECT p.path, r.from_type, r.from_grp, r.from_inst FROM refs r "
-            f"JOIN packages p ON p.id = r.from_pkg WHERE {named} "
-            "GROUP BY r.from_pkg, r.from_inst, r.from_type, r.from_grp "
-            "HAVING SUM(r.to_inst NOT IN (SELECT inst FROM absent)) = 0", types)]
-        db.commit()
+        # Grouped here: letting SQLite group a few hundred thousand rows takes many times longer.
+        without: set[tuple[int, int, int]] = set()
+        having: set[tuple[int, int, int]] = set()
+        for pkg, group, inst, mesh in db.execute(
+                f"SELECT from_pkg, from_grp, from_inst, to_inst FROM refs WHERE {named}"):
+            (without if mesh in absent else having).add((pkg, group, inst))
+        paths = dict(db.execute("SELECT id, path FROM packages"))
+        parts = [(Path(paths[pkg]), ResourceKey(restypes.CASP, group, _u64(inst)))
+                 for pkg, group, inst in sorted(without - having)]
         hits = index.mods_hits_many([key for _path, key in parts])
         out: dict[Path, list[ResourceKey]] = {}
         for path, key in parts:
