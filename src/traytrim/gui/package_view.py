@@ -19,7 +19,7 @@ from traytrim.gui.report_parts import NoticeStack, ReportPage, Verdict, item_men
 from traytrim.gui.theme import SPACE
 from traytrim.gui.widgets import Notice, ShowMore, label, link_button
 from traytrim.names import ItemName
-from traytrim.pkgreport import Dependent, PackageReport
+from traytrim.pkgreport import ITEM_KINDS, Dependent, PackageReport
 from traytrim.resolve import LocatedRef
 from traytrim.tray import TrayItem, TrayRef
 from traytrim.units import human_size
@@ -90,7 +90,8 @@ class PackageView(ReportPage):
     def show_idle(self, progress: str = "", done: int = 0, total: int = 0) -> None:
         """Nothing selected; `progress` says what's being worked out meanwhile."""
         self.report = None
-        body = "Pick a package on the left to see what's in it and what needs it."
+        body = ("Pick a package on the left to see what's in it and what needs it. Show can also "
+                "list the packages that never load, and CC that's missing its mesh.")
         self.show_message("Nothing selected", f"{body}\n\n{progress}" if progress else body,
                           bool(progress), done, total)
 
@@ -134,18 +135,23 @@ class PackageView(ReportPage):
 
     def set_usage(self, path: Path, users: list[TrayItem], dependents: list[Dependent],
                   unreadable: list[Path] | None = None, tray_read: bool = True,
-                  tray_unreadable: list[str] | None = None,
-                  meshless: list[ResourceKey] | None = None) -> None:
+                  tray_unreadable: list[str] | None = None) -> None:
         """What needs the package. `unreadable`: packages that couldn't be read, so what needs
         this one may be incomplete; `tray_unreadable` likewise for tray items. tray_read False:
-        no Tray to check users against. meshless: its CAS parts whose meshes are nowhere."""
+        no Tray to check users against."""
         if self.report is None or self.report.path != path:
             return
         self._users, self._dependents, self._failed = users, dependents, ""
         self._unreadable = list(unreadable or [])
         self._tray_unreadable = list(tray_unreadable or [])
         self._tray_read = tray_read
-        self._meshless = list(meshless or [])
+        self._fill_usage()
+
+    def set_meshless(self, path: Path, parts: list[ResourceKey]) -> None:
+        """Its CAS parts whose meshes are nowhere, worked out after what needs it."""
+        if self.report is None or self.report.path != path or parts == self._meshless:
+            return
+        self._meshless = list(parts)
         self._fill_usage()
 
     def set_usage_failed(self, path: Path, reason: str) -> None:
@@ -193,7 +199,7 @@ class PackageView(ReportPage):
         if r.items:
             facts.append(plural(len(r.items), "item"))
         facts.append(plural(r.files, "file"))
-        col.addWidget(label(" · ".join(facts), "secondary", wrap=True))
+        col.addWidget(label(", ".join(facts), "secondary", wrap=True))
 
         col.addSpacing(SPACE["xl"])
         self.verdict = Verdict("Show in folder", lambda: system.reveal(r.path), "folder")
@@ -228,12 +234,18 @@ class PackageView(ReportPage):
         bar = QHBoxLayout()
         bar.setSpacing(SPACE["s"])
         bar.addWidget(label("What's inside", "title"))
-        bar.addWidget(label(str(len(r.items)), "secondary"), 0, Qt.AlignmentFlag.AlignBaseline)
+        if r.items:
+            bar.addWidget(label(str(len(r.items)), "secondary"), 0,
+                          Qt.AlignmentFlag.AlignBaseline)
         bar.addStretch(1)
         col.addLayout(bar)
         col.addSpacing(SPACE["xs"])
         self.browser = None
-        if not r.items:
+        replaced = sum(key.type in ITEM_KINDS for key, _hit in r.shadowed)
+        if not r.items and replaced:
+            col.addWidget(label(f"{plural(replaced, 'item')} that the game takes from the packages "
+                                "above instead.", "secondary", wrap=True))
+        elif not r.items:
             col.addWidget(label("No CAS parts, objects or build items: only files other CC or "
                                 "the game uses, like meshes, textures or tuning.", "secondary",
                                 wrap=True))

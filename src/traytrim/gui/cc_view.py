@@ -24,7 +24,7 @@ from PySide6.QtCore import (QAbstractListModel, QAbstractTableModel, QModelIndex
                             QRectF, QSize, Qt, QTimer, Signal)
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QFrame, QHBoxLayout,
-                               QHeaderView, QLineEdit, QListView, QPushButton, QScrollArea,
+                               QHeaderView, QListView, QPushButton, QScrollArea,
                                QSizePolicy,
                                QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeView,
                                QVBoxLayout, QWidget)
@@ -33,8 +33,10 @@ from traytrim.gui import icons, theme
 from traytrim.gui.describe import (GROUP_ORDER, THUMB_TYPES, card_caption, category_icon,
                                    display_name, full_name, group_refs, item_label, package_name, plural,
                                    usage_summary, usage_text)
+from traytrim.gui.flow import FlowLayout
 from traytrim.gui.theme import RADIUS, SPACE
-from traytrim.gui.widgets import MenuButton, label, link_button, wrap_and_elide
+from traytrim.gui.widgets import (MenuButton, label, link_button, paint_tick,
+                                  search_field, wrap_and_elide)
 from traytrim.names import ItemName
 from traytrim.resolve import LocatedRef
 from traytrim.tray import TrayRef
@@ -191,13 +193,14 @@ def _plain(text: str) -> str:
 
 
 @functools.cache
-def _card_metrics() -> tuple[QFontMetrics, QFontMetrics, int]:
+def _card_metrics(mode: str) -> tuple[QFontMetrics, QFontMetrics, int]:
     """Caption and body metrics, and a card's height: picture, caption, two lines of title,
-    the subtitle, the size line and room for "Not exported"."""
+    the subtitle, the size line and, where items can be left out, room for "Not exported"."""
     caption = QFontMetrics(theme.ui_font("caption"))
     body = QFontMetrics(theme.ui_font("body"))
     height = (SPACE["s"] + THUMB + SPACE["s"] + caption.height() + SPACE["xs"]
-              + _title_block(caption, body) + 18 + SPACE["xs"] + 18 + SPACE["s"])
+              + _title_block(caption, body) + 18 + SPACE["s"]
+              + (SPACE["xs"] + 18 if mode == TOGGLE else 0))
     return caption, body, height
 
 
@@ -212,21 +215,26 @@ class CardDelegate(QStyledItemDelegate):
         self.state = state
 
     def sizeHint(self, option, index) -> QSize:  # noqa: N802
-        """As wide as the grid's cells allow (they share out the row's width), less the gap."""
+        """The whole cell: paint() leaves the gaps between the cards in it."""
         view = option.widget
-        cell = view.gridSize().width() if isinstance(view, QListView) else 0
-        return QSize(max(CARD_WIDTH, cell - GAP), _card_metrics()[2])
+        if isinstance(view, QListView):
+            return view.gridSize()
+        return QSize(CARD_WIDTH, _card_metrics(self.state.mode)[2])
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex) -> None:
         p = theme.current()
         s = self.state
         ref: LocatedRef = index.data(RefRole)
-        caption_m, body_m, height = _card_metrics()
-        card = QRectF(option.rect.left(), option.rect.top(),
-                      max(CARD_WIDTH, option.rect.width()), height)
+        caption_m, body_m, height = _card_metrics(s.mode)
+        # The first card starts at the row's left edge and the last ends at its right one, in
+        # line with the page: the cells are equal, so each card sits a bit further left in its own.
+        view = option.widget
+        columns = view.columns() if isinstance(view, CardGrid) else 1
+        shift = GAP * (index.row() % columns) / columns
+        card = QRectF(option.rect.left() + shift, option.rect.top(),
+                      max(CARD_WIDTH, option.rect.width() - GAP * (columns - 1) / columns), height)
         included = s.included(ref) or s.mode != TOGGLE
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver) and s.mode != STATIC
-        view = option.widget
         focused = (bool(option.state & QStyle.StateFlag.State_HasFocus) and view is not None
                    and view.hasFocus())
         painter.save()
@@ -388,7 +396,7 @@ class CardGrid(QListView):
         if len(refs) > BIG:  # laid out a batch at a time, so the window stays responsive
             self.setLayoutMode(QListView.LayoutMode.Batched)
             self.setBatchSize(500)
-        self.setGridSize(QSize(CARD_WIDTH + GAP, _card_metrics()[2] + GAP))
+        self.setGridSize(QSize(CARD_WIDTH + GAP, _card_metrics(state.mode)[2] + GAP))
         self.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.setMouseTracking(True)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -513,6 +521,8 @@ class _TableModel(QAbstractTableModel):
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):  # noqa: N802
         if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
             return self.columns[section]
+        if role == Qt.ItemDataRole.TextAlignmentRole and self.columns[section] == "Size":
+            return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         return None
 
     def flags(self, index: QModelIndex):
@@ -599,13 +609,7 @@ class _NameDelegate(QStyledItemDelegate):
         included = s.included(ref) or s.mode != TOGGLE
         dpr = painter.device().devicePixelRatioF()
         if s.mode == TOGGLE:  # a tick box
-            box = QRectF(x, rect.center().y() - 9, 18, 18)
-            painter.setPen(QPen(QColor(p.text if included else p.border_strong), 1.5))
-            painter.setBrush(QColor(p.accent) if included else Qt.BrushStyle.NoBrush)
-            painter.drawRoundedRect(box.adjusted(0.75, 0.75, -0.75, -0.75), 4, 4)
-            if included:
-                painter.drawImage(box.adjusted(2, 2, -2, -2),
-                                  icons.image("check", p.on_accent, 14, dpr))
+            paint_tick(painter, QRectF(x, rect.center().y() - 9, 18, 18), included, dpr)
             x += 18 + SPACE["m"]
         thumb = QRectF(x, rect.center().y() - LIST_THUMB / 2, LIST_THUMB, LIST_THUMB)
         clip = QPainterPath()
@@ -685,8 +689,9 @@ class CcTable(QTreeView):
         self._fit()
 
     _SHARES: ClassVar[dict[str, tuple[float, int]]] = {  # column: (share, minimum px)
-        "Name": (0.30, 200), "Type": (0.11, 80), "Package": (0.22, 120), "Size": (0.08, 70),
-        "Used in": (0.19, 120), "Notes": (0.10, 80)}
+        # The minimums add up to the smallest window's room: what doesn't fit is out of reach.
+        "Name": (0.30, 170), "Type": (0.11, 72), "Package": (0.22, 90), "Size": (0.09, 74),
+        "Used in": (0.18, 90), "Notes": (0.10, 50)}
 
     def _share_width(self) -> None:
         columns = self.source.columns
@@ -823,15 +828,9 @@ class CcBrowser(QWidget):
         col.setSpacing(SPACE["m"])
         tools = QHBoxLayout()
         tools.setSpacing(SPACE["s"])
-        self.search = QLineEdit()
-        self.search.setPlaceholderText(placeholder)
-        self.search.setAccessibleName(placeholder)
-        self.search.setClearButtonEnabled(True)
+        self.search = search_field(placeholder)
         self.search.setMinimumWidth(180)
         self.search.setMaximumWidth(320)
-        self._search_icon = self.search.addAction(icons.icon("search", theme.current()
-                                                             .text_tertiary, 16),
-                                                  QLineEdit.ActionPosition.LeadingPosition)
         self.search.setText(self.query)
         self.search.textChanged.connect(self._query_changed)
         tools.addWidget(self.search, 1)
@@ -844,11 +843,16 @@ class CcBrowser(QWidget):
         self.category_button.chosen.connect(self._category_chosen)
         self.sort_button = MenuButton("Sort", self._sorts(), self.sort)
         self.sort_button.chosen.connect(self.set_sort)
-        for b in (self.show_button, self.category_button, self.sort_button):
-            tools.addWidget(b)
-        tools.addStretch(1)
+        tools.addStretch(0)
         tools.addWidget(self._view_toggle())
         col.addLayout(tools)
+        # On a line of their own that wraps: next to the search they'd make the page wider than
+        # a small window, with its right side (the Export button too) out of reach.
+        choices = QWidget()
+        flow = FlowLayout(choices, spacing=SPACE["s"])
+        for b in (self.show_button, self.category_button, self.sort_button):
+            flow.addWidget(b)
+        col.addWidget(choices)
 
         info = QHBoxLayout()
         info.setSpacing(SPACE["m"])
@@ -909,6 +913,7 @@ class CcBrowser(QWidget):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
         group = QButtonGroup(box)
+        self._view_buttons: dict[str, QPushButton] = {}
         for i, (view, text) in enumerate((("cards", "Cards"), ("list", "List"))):
             b = QPushButton(text)
             b.setCheckable(True)
@@ -919,11 +924,13 @@ class CcBrowser(QWidget):
             b.clicked.connect(lambda _c=False, v=view: self.set_view(v))
             group.addButton(b)
             row.addWidget(b)
+            self._view_buttons[view] = b
         return box
 
     def set_view(self, view: str) -> None:
         if view != self.view:
             self.view = view
+            self._view_buttons[view].setChecked(True)
             self.refill()
             self.view_changed.emit()
 

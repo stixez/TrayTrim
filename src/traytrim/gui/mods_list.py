@@ -28,13 +28,13 @@ def package_title(p: ModsPackageInfo) -> str:
 
 
 def package_subtitle(p: ModsPackageInfo) -> str:
-    """"Merged · 1.2 GB · 340 items": its folder inside Mods, if any, then size and items."""
+    """"Merged, 1.2 GB, 340 items": its folder inside Mods, if any, then size and items."""
     folder = str(PurePosixPath(p.rel).parent)
     parts = [] if folder == "." else [folder]
     parts.append(human_size(p.size))
     if p.items:
         parts.append(plural(p.items, "item"))
-    return " · ".join(parts)
+    return ", ".join(parts)
 
 
 class ModsModel(QAbstractListModel):

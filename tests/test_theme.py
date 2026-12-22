@@ -38,6 +38,7 @@ TEXT_PAIRS = [  # (foreground, background), need 4.5:1
 UI_PAIRS = [  # (foreground, background), need 3:1
     ("border_strong", "surface"), ("border_strong", "sidebar"), ("border_strong", "window"),
     ("focus", "window"), ("focus", "sidebar"), ("accent", "window"),
+    ("border_strong", "accent"),  # the focus ring of a primary button
 ]
 
 

@@ -70,7 +70,7 @@ class HistoryRow(QWidget):
             b.setEnabled(exists)
             head.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
         col.addLayout(head)
-        meta_label = label(" · ".join(m for m in meta if m), "secondary", wrap=True)
+        meta_label = label(", ".join(m for m in meta if m), "secondary", wrap=True)
         meta_label.setToolTip(str(self.zip))
         col.addWidget(meta_label)
 

@@ -179,7 +179,6 @@ class StickyBar(QWidget):
         self.export_button.setAccessibleName("Export (from the bar at the top)")
         self.export_button.clicked.connect(on_export)
         row.addWidget(self.title)
-        row.addWidget(label("\u00b7", "secondary"))
         row.addWidget(self.size_label)
         row.addWidget(self.saving)
         self.retry_button = link_button("Try again")
