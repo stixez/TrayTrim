@@ -313,6 +313,7 @@ def test_package_view_shows_what_needs_it(app, tmp_path):
     view.set_usage(report.path, [home], broken)
     assert view.verdict.text.text() == "Used by 1 household"
     assert view.notices.isVisibleTo(view) and view.users_box.isVisibleTo(view)
+    assert not view._meshless_rows()
     view.set_usage(tmp_path / "other.package", [], [])  # for another package: ignored
     assert view.verdict.text.text() == "Used by 1 household"
 
@@ -327,6 +328,9 @@ def test_package_view_shows_what_needs_it(app, tmp_path):
     QTest.mouseClick(grid.viewport(), Qt.MouseButton.LeftButton,
                      pos=grid.visualRect(grid.model().index(0, 0)).center())
     assert [r.ref.instance for r in wanted] == [recolor.instance]
+    view.set_usage(recolors.path, [], [], meshless=[recolor])
+    assert view.notices.isVisibleTo(view)
+    assert [row[:2] for row in view._meshless_rows()] == [("recolor", "")]
     view.grab()  # painting the card asks for its thumbnail
     assert _wait_for(lambda: asked)
     assert [r.ref.instance for r in asked] == [recolor.instance]
@@ -787,6 +791,14 @@ def test_the_mods_list_sorts_and_shows_kinds(app, tmp_path):
     assert order() == ["Sofa"]
     view.set_show("none")
     assert order() == ["Tuning"]
+    assert view.visible_size() == 500
+    view.set_packages(packages, {packages[0].path})
+    view.set_show("replaced")
+    assert order() == ["Hair"]
+    view.set_show("meshless")
+    assert order() == []  # not worked out yet
+    view.set_meshless({packages[0].path, packages[1].path})
+    assert order() == ["Sofa", "Hair"] and view.visible_size() == 11_000
     view.set_show("all")
     view.set_filter("ha")
     assert order() == ["Hair"]

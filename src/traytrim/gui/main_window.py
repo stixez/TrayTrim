@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog,
 
 from traytrim import paths, tray
 from traytrim.gui.gallery import PORTRAIT, TrayList, sorts_for
-from traytrim.gui.describe import THUMB_TYPES
+from traytrim.gui.describe import THUMB_TYPES, plural
 from traytrim.gui.household_view import HouseholdReport, HouseholdView
 from traytrim.gui.cc_view import THUMB
 from traytrim.gui.report_parts import MAX_CARDS
@@ -49,6 +49,7 @@ from traytrim.pkgreport import (ITEM_TYPES, TrayUsage, dependents, package_repor
                                 texture_needs, users)
 from traytrim.plan import build_plan
 from traytrim.received import Received, check_received
+from traytrim.units import human_size
 
 SIDEBAR_WIDTH = 320
 # Tray pictures: small in the gallery (a square crop of a 3:2 picture fills the tile at 2x),
@@ -146,6 +147,10 @@ class MainWindow(QMainWindow):
         self._mods_listed = -1       # the generation the list was loaded for
         self._usage: TrayUsage | None = None
         self._usage_error = ""
+        # Package path -> its CAS parts without a mesh; None until worked out, or without a game
+        # to look for the meshes in (_no_game).
+        self._meshless: dict | None = None
+        self._no_game = False
         self._unreadable: list = []  # packages the dependency index couldn't read
         self._usage_gen = -1         # the generation _usage was worked out for
         self._usage_tray_stamp = None  # the Tray folder's modification time it was read at
@@ -251,6 +256,9 @@ class MainWindow(QMainWindow):
         self.mods_sort = self._mods_sort_row()
         self.mods_sort.setVisible(self._kind is MODS)
         head.addWidget(self.mods_sort)
+        self.mods_total = label("", "secondary")  # how much the Show choice lists
+        self.mods_total.hide()
+        head.addWidget(self.mods_total)
         col.addLayout(head)
         self._update_search_hint()
 
@@ -385,6 +393,9 @@ class MainWindow(QMainWindow):
     def _set_mods_show(self, show: str) -> None:
         self.mods_list.set_show(show)
         self.settings.mods_show = show
+        if show == "meshless" and self._usage_error:
+            self._usage_error = ""  # it failed before: choosing it tries again
+            self._start_usage()
         self._mods_search_changed(self.search.text())
 
     def _kind_tabs(self) -> QWidget:
@@ -423,6 +434,7 @@ class MainWindow(QMainWindow):
         self.tray_order.setVisible(kind is not MODS)
         self.mods_sort.setVisible(kind is MODS)
         if kind is not MODS:
+            self.mods_total.hide()
             self.tray_sort.set_options(sorts_for(kind[1]), self.settings.tray_sort)
             if self.tray_sort.current != self.trays.proxy.sort_by:  # "Most Sims" for a lot
                 self.trays.set_sort(self.tray_sort.current)
@@ -966,6 +978,7 @@ class MainWindow(QMainWindow):
         """The index is ready or was refreshed: the Mods tab's list and what needs what are
         worked out again (when the tab is open), and a zip waiting for the index is checked."""
         self._mods_gen += 1
+        self._no_game = False  # there may be one now
         if self._usage_task is not None and self._usage_task.running:
             self._usage_task.cancel()  # for the old state; it starts over once it stops
         if self._kind is MODS:
@@ -987,13 +1000,14 @@ class MainWindow(QMainWindow):
 
         def work():
             with ResourceIndex() as ix:
-                return ix.mods_packages(ITEM_TYPES)
+                return ix.mods_packages(ITEM_TYPES), ix.replaced_packages()
 
-        def done(packages) -> None:
+        def done(result) -> None:
+            packages, replaced = result
             if gen != self._mods_gen:
                 return
             self._mods_listed = gen
-            self.mods_list.set_packages(packages)
+            self.mods_list.set_packages(packages, replaced)
             if self._kind is MODS:
                 self._search_changed(self.search.text())
             if self._package is not None:  # it may have changed: read it again
@@ -1018,6 +1032,8 @@ class MainWindow(QMainWindow):
 
     def _mods_search_changed(self, text: str) -> None:
         self.mods_list.set_filter(text)
+        self._show_mods_total()
+        show = self.mods_show.current
         mods = self.folders.mods
         if mods is None or not mods.is_dir():
             self._show_state("Mods folder not found",
@@ -1035,6 +1051,19 @@ class MainWindow(QMainWindow):
                              "Packages the game loads from Mods show up here.")
         elif self.mods_list.visible_count():
             self.sidebar_stack.setCurrentWidget(self.mods_list)
+        elif show == "meshless" and self._meshless is None:
+            if self._usage_error:
+                self._show_state("Couldn't check for missing meshes",
+                                 f"{self._usage_error}. Choose All in Show, then this again, to "
+                                 "try again.")
+            elif self._no_game:
+                self._show_state("The game wasn't found",
+                                 "Without it TrayTrim can't tell a missing mesh from one of the "
+                                 "game's own. Choose the game's folder in the bar at the bottom.")
+            else:
+                self._show_state("Looking for missing meshes",
+                                 "TrayTrim is reading how your CC fits together. Only the first "
+                                 "time takes a few minutes.", loading=True)
         elif not text.strip():  # only the Show choice hides them
             self._show_state("No packages like that",
                              f"None of your packages is listed under \u201c"
@@ -1043,8 +1072,17 @@ class MainWindow(QMainWindow):
         else:
             self._show_state(f"Nothing matches \u201c{text.strip()}\u201d",
                              "Search looks at package names and their folders in Mods."
-                             + ("" if self.mods_show.current == "all" else
+                             + ("" if show == "all" else
                                 " Only the packages Show picks are searched."))
+
+    def _show_mods_total(self) -> None:
+        """"393 packages, 2.9 GB" under Show, when it lists only some packages."""
+        n = self.mods_list.visible_count()
+        some = self._kind is MODS and self.mods_show.current != "all" and n > 0
+        if some:
+            self.mods_total.setText(
+                f"{plural(n, 'package')}, {human_size(self.mods_list.visible_size())}")
+        self.mods_total.setVisible(some)
 
     def _start_usage(self) -> None:
         """Work out what needs what (references between packages, and which tray items use
@@ -1077,12 +1115,13 @@ class MainWindow(QMainWindow):
                 broken = list(deps.unreadable) + [
                     Path(p) for p, _e in ix.failed_packages()
                     if mods_dir is not None and Path(p).is_relative_to(mods_dir)]
-                return usage, broken
+                return usage, broken, deps.parts_without_mesh(ix)
 
         task = BackgroundTask(work)
         task.progress.connect(lambda args: gen == self._mods_gen and self._usage_progress(*args))
         task.finished.connect(lambda result: self._usage_finished(gen, *result, ""))
-        task.failed.connect(lambda e: self._usage_finished(gen, None, [], describe_error(e)))
+        task.failed.connect(lambda e: self._usage_finished(gen, None, [], None,
+                                                              describe_error(e)))
         task.aborted.connect(lambda: self._usage_aborted(task))
         self._usage_task = task
         task.start()
@@ -1105,7 +1144,7 @@ class MainWindow(QMainWindow):
         self.packages.show_progress("Working out what uses it", line, done, total)
 
     def _usage_finished(self, gen: int, usage: TrayUsage | None, unreadable: list,
-                        error: str) -> None:
+                        meshless: dict | None, error: str) -> None:
         self._usage_task = None
         if gen != self._mods_gen:
             if self._kind is MODS:
@@ -1114,6 +1153,11 @@ class MainWindow(QMainWindow):
         # A failure isn't remembered as done: picking a package tries again.
         self._usage_gen = gen if usage is not None else -1
         self._usage, self._usage_error, self._unreadable = usage, error, unreadable
+        self._meshless = meshless
+        self._no_game = usage is not None and meshless is None
+        self.mods_list.set_meshless(set(meshless or ()))
+        if self._kind is MODS and self.mods_show.current == "meshless":
+            self._mods_search_changed(self.search.text())
         if self._package is None:
             self.packages.clear_progress()
         if self._package is not None and self.packages.report is not None:
@@ -1196,6 +1240,7 @@ class MainWindow(QMainWindow):
             self.packages.set_usage_failed(report.path, self._usage_error)
             return
         unreadable = list(self._unreadable)
+        meshless = (self._meshless or {}).get(report.path, [])
 
         def work():
             with ResourceIndex() as ix, DependencyIndex() as deps:
@@ -1206,7 +1251,7 @@ class MainWindow(QMainWindow):
             if gen == self._package_gen:
                 found, broken = result
                 self.packages.set_usage(report.path, found, broken, unreadable, usage.tray_read,
-                                        usage.unreadable)
+                                        usage.unreadable, meshless)
 
         def failed(error: Exception) -> None:
             if gen == self._package_gen:
